@@ -580,6 +580,44 @@ export default function App() {
         )}
       </aside>
 
+      {/* ── Tombol Buka Sidebar (muncul saat sidebar collapsed) ── */}
+      {sidebarCollapsed && (
+        <button
+          type="button"
+          onClick={() => setSidebarCollapsed(false)}
+          aria-label="Buka sidebar"
+          style={{
+            position: "absolute",
+            left: 0,
+            top: "50%",
+            transform: "translateY(-50%)",
+            zIndex: 3000,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            width: 32,
+            height: 72,
+            borderRadius: "0 12px 12px 0",
+            background: "linear-gradient(135deg, #3B82F6 0%, #38BDF8 100%)",
+            border: "none",
+            boxShadow: "3px 0 16px rgba(59,130,246,0.35)",
+            cursor: "pointer",
+            color: "#ffffff",
+            transition: "width 0.2s ease, box-shadow 0.2s ease",
+          }}
+          onMouseEnter={(e) => {
+            e.currentTarget.style.width = "40px";
+            e.currentTarget.style.boxShadow = "4px 0 24px rgba(59,130,246,0.55)";
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.width = "32px";
+            e.currentTarget.style.boxShadow = "3px 0 16px rgba(59,130,246,0.35)";
+          }}
+        >
+          <PanelLeftOpen size={16} />
+        </button>
+      )}
+
       {!sidebarCollapsed && (
         <div
           className="sidebar-resizer"
