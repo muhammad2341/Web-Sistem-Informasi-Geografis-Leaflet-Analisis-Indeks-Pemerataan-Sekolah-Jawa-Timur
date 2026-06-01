@@ -1,10 +1,25 @@
 import React, { useEffect, useMemo, useState, useRef } from "react";
 import { GeoJSON, MapContainer, TileLayer, useMap } from "react-leaflet";
 import L from "leaflet";
-import chroma from "chroma-js";
 import FloatingInfoPopup from "./FloatingInfoPopup";
 import HoverInfoPopup from "./HoverInfoPopup";
 import { normalizeName } from "../utils/educationAnalytics";
+
+const STATUS_FILL = {
+  aman: "#16a34a",
+  waspada: "#eab308",
+  krisis: "#dc2626",
+  unknown: "#cbd5e1",
+};
+
+const STATUS_FILL_MUTE = {
+  aman: "#dcfce7",
+  waspada: "#fef9c3",
+  krisis: "#fee2e2",
+  unknown: "#e2e8f0",
+};
+
+// const METRIC_SCALE = chroma.scale(["#dc2626", "#f59e0b", "#16a34a"]);
 
 function stripKind(value) {
   if (typeof value !== "string") return value;
@@ -104,22 +119,21 @@ function MapPolygons({
   }, [metricIndex.byBare, metricIndex.byId]);
 
   const colorFn = useMemo(() => {
-    const values = Object.values(metricIndex.byId)
-      .map((item) => item.value)
-      .filter((value) => Number.isFinite(value));
+    return (status, isFilteredMatch) => {
+      const normalizedStatus =
+        status === "aman" || status === "waspada" || status === "krisis"
+          ? status
+          : "unknown";
 
-    if (!values.length) return () => "#d1d5db";
-    const min = Math.min(...values);
-    const max = Math.max(...values);
-    if (min === max) return () => "#56cfe1";
+      const fillColor = STATUS_FILL[normalizedStatus] || STATUS_FILL.unknown;
 
-    const scale = chroma
-      .scale(["#ef4444", "#f59e0b", "#fbbf24", "#22c55e"])
-      .domain([min, max]);
+      if (statusFilter !== "all" && !isFilteredMatch) {
+        return fillColor;
+      }
 
-    return (value) => (Number.isFinite(value) ? scale(value).hex() : "#d1d5db");
-  }, [metricIndex.byId]);
-
+      return fillColor;
+    };
+  }, [statusFilter]);
   function style(feature) {
     const id = getFeatureId(feature);
     const item = getValueByFeatureId(id);
@@ -128,12 +142,13 @@ function MapPolygons({
     const isActive = active === rowKey;
     const status = item?.status || "unknown";
     const passFilter = statusFilter === "all" || statusFilter === status;
+    const fillColor = colorFn(status, passFilter);
 
     return {
-      fillColor: colorFn(item?.value),
+      fillColor,
       weight: isActive ? 3 : isSelected ? 2 : 1,
       color: isActive || isSelected ? "#0b7285" : "rgba(12, 29, 43, 0.55)",
-      fillOpacity: isActive ? 0.94 : passFilter ? 0.72 : 0.1,
+      fillOpacity: isActive ? 0.96 : passFilter ? 0.78 : 0.28,
       dashArray: isActive || isSelected ? "" : "3",
     };
   }
@@ -157,7 +172,7 @@ function MapPolygons({
     const id = getFeatureId(feature);
     const item = getValueByFeatureId(id);
     const rowKey = item?.row?.kabupaten_key;
-    
+
     if (rowKey) {
       layersRef.current[rowKey] = layer;
     }
@@ -183,13 +198,21 @@ function MapPolygons({
       mouseout: () => {
         onHoverChange?.(null);
         const currentStatus = item?.status || "unknown";
-        const passFilter = statusFilter === "all" || statusFilter === currentStatus;
+        const passFilter =
+          statusFilter === "all" || statusFilter === currentStatus;
         const isSelected = selected.includes(String(id));
         const isActive = active === rowKey;
 
         layer.setStyle({
           weight: isActive ? 3 : isSelected ? 2 : 1,
-          fillOpacity: isActive ? 0.94 : passFilter ? (isSelected ? 0.88 : 0.72) : 0.1,
+          fillOpacity: isActive
+            ? 0.96
+            : passFilter
+              ? isSelected
+                ? 0.9
+                : 0.78
+              : 0.28,
+          fillColor: colorFn(currentStatus, passFilter),
         });
       },
       click: (event) => {
@@ -210,7 +233,14 @@ function MapPolygons({
 
   const geoKey = `geo-${Object.keys(metricIndex.byId).length}-${metric?.key}-${statusFilter}`;
 
-  return <GeoJSON key={geoKey} data={geo} style={style} onEachFeature={onEachFeature} />;
+  return (
+    <GeoJSON
+      key={geoKey}
+      data={geo}
+      style={style}
+      onEachFeature={onEachFeature}
+    />
+  );
 }
 
 export default function MapView({
@@ -243,20 +273,23 @@ export default function MapView({
   if (!geo) return <div>Loading map...</div>;
 
   return (
-    <div className="map-view" style={{ position: "relative", height: "100%", width: "100%" }}>
+    <div
+      className="map-view"
+      style={{ position: "relative", height: "100%", width: "100%" }}
+    >
       <MapContainer
         center={[-7.75, 112.7]}
         zoom={9}
         minZoom={7}
         maxZoom={11}
         maxBoundsViscosity={1}
-        dragging={false}
-        inertia={false}
-        doubleClickZoom={false}
-        scrollWheelZoom={false}
-        touchZoom={false}
-        boxZoom={false}
-        keyboard={false}
+        dragging={true}
+        inertia={true}
+        doubleClickZoom={true}
+        scrollWheelZoom={true}
+        touchZoom={true}
+        boxZoom={true}
+        keyboard={true}
         style={{ height: "100%", width: "100%" }}
         zoomControl={true}
       >
@@ -282,17 +315,19 @@ export default function MapView({
       {hoverState?.row && hoverState.row.kabupaten_key !== active ? (
         <HoverInfoPopup
           open
-          row={hoverState.row}
+          row={rows?.find((r) => r.kabupaten_key === hoverState.row.kabupaten_key) || hoverState.row}
           position={hoverState.position}
           metric={metric}
         />
       ) : null}
 
       {/* DYNAMIC CLICK POPUP (FIXED TO CENTROID) */}
-      {active && activeCenter && rows?.find(r => r.kabupaten_key === active) ? (
+      {active &&
+      activeCenter &&
+      rows?.find((r) => r.kabupaten_key === active) ? (
         <HoverInfoPopup
           open
-          row={rows.find(r => r.kabupaten_key === active)}
+          row={rows.find((r) => r.kabupaten_key === active)}
           position={activeCenter}
           metric={metric}
           isFixed={true}

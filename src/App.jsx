@@ -19,12 +19,16 @@ import {
   TrendingUp,
   Users,
   Gauge,
+  BarChart,
+  Table2,
 } from "lucide-react";
 import MapView from "./components/MapView";
+import DataDashboard from "./components/DataDashboard";
+import RawDataDashboard from "./components/RawDataDashboard";
+import ChartPage from "./components/ChartPage";
 import { FloatingStaticsPanel } from "./components/FloatingInfoPanels";
 import {
   HeaderBadge,
-  FormulaAccordion,
   InfoCard,
   ProgressIndicator,
   RankingList,
@@ -48,33 +52,19 @@ import {
 } from "./utils/educationAnalytics";
 import { supabase } from "./utils/supabase";
 
-const VISUAL_MODES = [
-  { key: "school_count", label: "Jumlah sekolah", icon: School },
-  { key: "school_ratio", label: "Rasio sekolah", icon: BarChart3 },
-  { key: "aps", label: "APS", icon: TrendingUp },
-  { key: "equity", label: "Indeks pemerataan", icon: Gauge },
-];
-
-const LEVELS = [
-  { key: "all", label: "Semua jenjang" },
-  { key: "tk", label: "TK" },
-  { key: "sd", label: "SD" },
-  { key: "smp", label: "SMP" },
-  { key: "sma", label: "SMA/SMK" },
-];
-
-function getVisualModeLabel(mode) {
-  return (
-    VISUAL_MODES.find((item) => item.key === mode)?.label || "Indeks pemerataan"
-  );
-}
-
-function getMetricUnit(metricKey) {
-  if (metricKey.includes("per_1000")) return "/1000 anak";
-  if (metricKey.startsWith("aps_")) return "%";
-  if (metricKey === "equity_index") return "/100";
-  return "unit";
-}
+const FIELD_OPTIONS = {
+  school_count: {
+    label: "Jumlah Sekolah",
+    metricKey: "total_sekolah",
+    unit: "unit",
+  },
+  school_ratio: {
+    label: "Rasio Sekolah",
+    metricKey: "sekolah_per_1000_total",
+    unit: "/1000 anak",
+  },
+  aps: { label: "APS", metricKey: "aps_average", unit: "%" },
+};
 
 function formatCompact(value, digits = 2) {
   if (!Number.isFinite(value)) return "N/A";
@@ -82,9 +72,44 @@ function formatCompact(value, digits = 2) {
   return value.toFixed(digits);
 }
 
+function buildStatusBands(rows, metricKey) {
+  const finiteRows = rows
+    .map((row) => ({
+      row,
+      id: row.kabupaten_key || normalizeName(row.kabupaten) || String(row.id),
+      value: getMetricValue(row, metricKey),
+    }))
+    .filter((entry) => Number.isFinite(entry.value));
+
+  const sorted = [...finiteRows].sort((a, b) => {
+    if (b.value !== a.value) return b.value - a.value;
+    return String(a.id).localeCompare(String(b.id));
+  });
+
+  const statusById = new Map();
+  const amanCutoff = Math.max(1, Math.ceil(sorted.length / 3));
+  const waspadaCutoff = Math.max(
+    amanCutoff,
+    Math.ceil((sorted.length * 2) / 3),
+  );
+
+  sorted.forEach((entry, index) => {
+    const status =
+      index < amanCutoff
+        ? "aman"
+        : index < waspadaCutoff
+          ? "waspada"
+          : "krisis";
+    statusById.set(entry.id, status);
+  });
+
+  return statusById;
+}
+
 function buildDisplayMetricIndex(rows, metricKey) {
   const byId = {};
   const byBare = {};
+  const statusById = buildStatusBands(rows, metricKey);
 
   rows.forEach((row) => {
     const id =
@@ -92,7 +117,8 @@ function buildDisplayMetricIndex(rows, metricKey) {
     const value = getMetricValue(row, metricKey);
     const item = {
       value,
-      status: row.status,
+      status: statusById.get(id) || "unknown",
+      source_status: row.source_status || row.status || "unknown",
       row,
       id,
       name: row.kabupaten || String(row.id),
@@ -106,6 +132,18 @@ function buildDisplayMetricIndex(rows, metricKey) {
   });
 
   return { byId, byBare };
+}
+
+function enrichRowsWithDisplayStatus(rows, displayIndex) {
+  return rows.map((row) => {
+    const displayStatus =
+      displayIndex.byId[row.kabupaten_key]?.status || row.status || "unknown";
+    return {
+      ...row,
+      display_status: displayStatus,
+      status: displayStatus,
+    };
+  });
 }
 
 function LoadingSkeleton() {
@@ -128,9 +166,8 @@ export default function App() {
   const [active, setActive] = useState(null);
   const [floatingCollapsed, setFloatingCollapsed] = useState(false);
   const [statusFilter, setStatusFilter] = useState("all");
-  const [visualMode, setVisualMode] = useState("equity");
-  const [educationLevel, setEducationLevel] = useState("all");
-  const [metricKey, setMetricKey] = useState("equity_index");
+  const [visualMode, setVisualMode] = useState("school_count");
+  const [metricKey, setMetricKey] = useState("total_sekolah");
   const [searchTerm, setSearchTerm] = useState("");
   const [rankingTab, setRankingTab] = useState("best");
   const [sortBy, setSortBy] = useState("rank");
@@ -138,6 +175,7 @@ export default function App() {
   const [sidebarWidth, setSidebarWidth] = useState(360);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [currentView, setCurrentView] = useState("map");
 
   useEffect(() => {
     async function load() {
@@ -163,36 +201,38 @@ export default function App() {
 
   const analytics = useMemo(() => buildAnalytics(rows), [rows]);
 
-  const metricCatalog = useMemo(
-    () => createMetricCatalog(educationLevel, visualMode),
-    [educationLevel, visualMode],
+  const activeField = useMemo(
+    () => FIELD_OPTIONS[visualMode] || FIELD_OPTIONS.school_count,
+    [visualMode],
   );
 
   useEffect(() => {
-    if (!metricCatalog.some((metric) => metric.key === metricKey)) {
-      setMetricKey(metricCatalog[0]?.key || "equity_index");
-    }
-  }, [metricCatalog, metricKey]);
+    setMetricKey(activeField.metricKey);
+  }, [activeField.metricKey]);
 
-  const activeMetric = useMemo(() => {
-    return (
-      metricCatalog.find((item) => item.key === metricKey) ||
-      metricCatalog[0] || {
-        key: "equity_index",
-        label: "Indeks pemerataan",
-        unit: "/100",
-      }
-    );
-  }, [metricCatalog, metricKey]);
+  const activeMetric = useMemo(
+    () => ({
+      key: metricKey,
+      label: activeField.label,
+      unit: activeField.unit,
+    }),
+    [activeField.label, activeField.unit, metricKey],
+  );
 
   const displayIndex = useMemo(
     () => buildDisplayMetricIndex(rows, metricKey),
     [metricKey, rows],
   );
 
+  const displayRows = useMemo(
+    () => enrichRowsWithDisplayStatus(rows, displayIndex),
+    [displayIndex, rows],
+  );
+
   const filteredRows = useMemo(() => {
-    return rows.filter((row) => {
-      if (statusFilter !== "all" && row.status !== statusFilter) return false;
+    return displayRows.filter((row) => {
+      if (statusFilter !== "all" && row.display_status !== statusFilter)
+        return false;
       if (searchTerm.trim()) {
         const query = searchTerm.trim().toLowerCase();
         if (
@@ -204,10 +244,10 @@ export default function App() {
       }
       return true;
     });
-  }, [rows, searchTerm, statusFilter]);
+  }, [displayRows, searchTerm, statusFilter]);
 
   const activeRow = active
-    ? rows.find((row) => row.kabupaten_key === active)
+    ? displayRows.find((row) => row.kabupaten_key === active)
     : null;
   const activeDisplayItem = active ? displayIndex.byId[active] : null;
   const activeRanking = activeRow?.rank || null;
@@ -234,9 +274,9 @@ export default function App() {
   }, [filteredRows, metricKey, sortBy]);
 
   const rankingItems = useMemo(() => {
-    if (rankingTab === "best") return [...rows].slice(0, 8);
-    return [...rows].slice(-8).reverse();
-  }, [rankingTab, rows]);
+    if (rankingTab === "best") return [...displayRows].slice(0, 8);
+    return [...displayRows].slice(-8).reverse();
+  }, [rankingTab, displayRows]);
 
   const summaryCards = [
     {
@@ -288,36 +328,9 @@ export default function App() {
   ];
 
   const legendItems = [
-    { label: "Aman", tone: "aman", hint: ">= 80" },
-    { label: "Waspada", tone: "waspada", hint: "60 - 79" },
-    { label: "Krisis", tone: "krisis", hint: "< 60" },
-  ];
-
-  const formulaItems = [
-    {
-      title: "Apa itu APS?",
-      description:
-        "APS atau Angka Partisipasi Sekolah menunjukkan persentase anak usia sekolah yang sedang bersekolah. Nilai yang lebih tinggi berarti akses pendidikan lebih baik.",
-    },
-    {
-      title: "Bagaimana rasio sekolah dihitung?",
-      description:
-        "Rasio sekolah = total sekolah dibagi jumlah penduduk usia sekolah dikali 1000. Semakin tinggi rasio, semakin baik ketersediaan fasilitas pendidikan.",
-      formula: "rasio = total_sekolah / jumlah_penduduk_usia_sekolah × 1000",
-    },
-    {
-      title: "Bagaimana indeks pemerataan dihitung?",
-      description:
-        "Indeks pemerataan menggabungkan rasio sekolah, APS, growth rate, dan kepadatan untuk membaca keseimbangan fasilitas pendidikan antar wilayah.",
-      formula:
-        "score = (0.4 × rasio_sekolah) + (0.3 × APS) + (0.2 × growth_rate) - (0.1 × kepadatan)",
-    },
-    {
-      title: "Bagaimana status wilayah ditentukan?",
-      description:
-        "Aman ketika skor >= 80, Waspada untuk skor 60–79, dan Krisis untuk skor di bawah 60.",
-      formula: "Aman ≥ 80 | Waspada 60–79 | Krisis < 60",
-    },
+    { label: "Aman", tone: "aman", hint: "wilayah hijau" },
+    { label: "Waspada", tone: "waspada", hint: "wilayah kuning" },
+    { label: "Krisis", tone: "krisis", hint: "wilayah merah" },
   ];
 
   return (
@@ -373,51 +386,29 @@ export default function App() {
 
             <SidebarSection
               title="Filter Panel"
-              subtitle="Atur indikator visualisasi dan status wilayah"
+              subtitle="Atur field peta, status wilayah, dan pencarian"
               action={
                 <RefreshCcw
                   size={14}
                   className="section-action"
-                  onClick={() => setMetricKey(activeMetric.key)}
+                  onClick={() => {
+                    setVisualMode("school_count");
+                    setStatusFilter("all");
+                    setSearchTerm("");
+                  }}
                 />
               }
             >
               <div className="filter-grid">
                 <label>
-                  <span>Mode visualisasi</span>
+                  <span>Field indikator peta</span>
                   <select
                     value={visualMode}
                     onChange={(event) => setVisualMode(event.target.value)}
                   >
-                    {VISUAL_MODES.map((mode) => (
-                      <option key={mode.key} value={mode.key}>
-                        {mode.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  <span>Jenjang pendidikan</span>
-                  <select
-                    value={educationLevel}
-                    onChange={(event) => setEducationLevel(event.target.value)}
-                  >
-                    {LEVELS.map((level) => (
-                      <option key={level.key} value={level.key}>
-                        {level.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  <span>Indikator peta</span>
-                  <select
-                    value={metricKey}
-                    onChange={(event) => setMetricKey(event.target.value)}
-                  >
-                    {metricCatalog.map((metric) => (
-                      <option key={metric.key} value={metric.key}>
-                        {metric.label}
+                    {Object.entries(FIELD_OPTIONS).map(([key, option]) => (
+                      <option key={key} value={key}>
+                        {option.label}
                       </option>
                     ))}
                   </select>
@@ -451,8 +442,8 @@ export default function App() {
             </SidebarSection>
 
             <SidebarSection
-              title="Legenda Status"
-              subtitle="Pembacaan cepat kualitas wilayah"
+              title="Legenda Warna Peta"
+              subtitle="Hijau aman, kuning waspada, merah krisis"
             >
               <div className="legend-list">
                 {legendItems.map((item) => (
@@ -471,16 +462,6 @@ export default function App() {
               <ProgressIndicator
                 value={analytics.provinceAvgIndex || 0}
                 label="Indeks rata-rata provinsi"
-              />
-            </SidebarSection>
-
-            <SidebarSection
-              title="Penjelasan Indikator"
-              subtitle="Panduan singkat untuk pengguna awam"
-            >
-              <FormulaAccordion
-                title="Bagaimana indikator dihitung?"
-                items={formulaItems}
               />
             </SidebarSection>
 
@@ -607,11 +588,13 @@ export default function App() {
           }}
           onMouseEnter={(e) => {
             e.currentTarget.style.width = "40px";
-            e.currentTarget.style.boxShadow = "4px 0 24px rgba(59,130,246,0.55)";
+            e.currentTarget.style.boxShadow =
+              "4px 0 24px rgba(59,130,246,0.55)";
           }}
           onMouseLeave={(e) => {
             e.currentTarget.style.width = "32px";
-            e.currentTarget.style.boxShadow = "3px 0 16px rgba(59,130,246,0.35)";
+            e.currentTarget.style.boxShadow =
+              "3px 0 16px rgba(59,130,246,0.35)";
           }}
         >
           <PanelLeftOpen size={16} />
@@ -652,64 +635,119 @@ export default function App() {
           <div>
             <div className="map-topbar-title">Peta Analitik Jawa Timur</div>
             <div className="map-topbar-subtitle">
-              {getVisualModeLabel(visualMode)} • {activeMetric.label}
+              {activeField.label} • {activeMetric.label}
             </div>
           </div>
-          <div className="map-topbar-chip">
-            <Target size={14} />
-            <span>{metricCatalog.length} indikator aktif</span>
+          <div className="flex items-center gap-4">
+            <div className="flex items-center gap-2 bg-white/50 rounded-lg p-1">
+              <button
+                onClick={() => setCurrentView("map")}
+                className={`px-4 py-2 rounded-md transition-all font-medium ${
+                  currentView === "map"
+                    ? "bg-blue-600 text-white shadow-md"
+                    : "text-gray-700 hover:bg-white/50"
+                }`}
+              >
+                Peta
+              </button>
+              <button
+                onClick={() => setCurrentView("dashboard")}
+                className={`px-4 py-2 rounded-md transition-all font-medium ${
+                  currentView === "dashboard"
+                    ? "bg-blue-600 text-white shadow-md"
+                    : "text-gray-700 hover:bg-white/50"
+                }`}
+              >
+                Dashboard
+              </button>
+              <button
+                onClick={() => setCurrentView("charts")}
+                className={`px-4 py-2 rounded-md transition-all font-medium ${
+                  currentView === "charts"
+                    ? "bg-blue-600 text-white shadow-md"
+                    : "text-gray-700 hover:bg-white/50"
+                }`}
+              >
+                Chart
+              </button>
+              <button
+                onClick={() => setCurrentView("raw-data")}
+                className={`px-4 py-2 rounded-md transition-all font-medium ${
+                  currentView === "raw-data"
+                    ? "bg-blue-600 text-white shadow-md"
+                    : "text-gray-700 hover:bg-white/50"
+                }`}
+              >
+                Data Mentah
+              </button>
+            </div>
+            <div className="map-topbar-chip">
+              <Target size={14} />
+              <span>{activeField.label} • semua jenjang</span>
+            </div>
           </div>
         </div>
 
-        {activeRow ? (
-          <div
-            style={{
-              position: "absolute",
-              top: "88px",
-              left: "24px",
-              zIndex: 2000,
-              pointerEvents: "auto",
-              maxWidth: "calc(100% - 48px)",
-            }}
-          >
-            <FloatingStaticsPanel
-              row={activeRow}
+        {currentView === "map" ? (
+          <>
+            {activeRow ? (
+              <div
+                style={{
+                  position: "absolute",
+                  top: "88px",
+                  left: "24px",
+                  zIndex: 2000,
+                  pointerEvents: "auto",
+                  maxWidth: "calc(100% - 48px)",
+                }}
+              >
+                <FloatingStaticsPanel
+                  row={activeRow}
+                  provinceAvgRatio={analytics.avgRatio}
+                  onClose={() => setActive(null)}
+                />
+              </div>
+            ) : null}
+
+            <MapView
+              selected={selected}
+              setSelected={setSelected}
+              active={active}
+              setActive={setActive}
+              statusFilter={statusFilter}
+              metric={activeMetric}
+              metricIndex={displayIndex}
+              rows={displayRows}
               provinceAvgRatio={analytics.avgRatio}
+              onSelect={(key) => setActive(key)}
             />
-          </div>
+
+            <div className="map-footer-glass">
+              <div>
+                <strong>Insight cepat</strong>
+                <span>
+                  {analytics.best
+                    ? `${analytics.best.kabupaten} tertinggi pada ${activeMetric.label.toLowerCase()}.`
+                    : "Data belum cukup untuk insight."}
+                </span>
+              </div>
+              <div>
+                <strong>Filter aktif</strong>
+                <span>
+                  {statusFilter === "all"
+                    ? "Semua status"
+                    : getStatusLabel(statusFilter)}
+                </span>
+              </div>
+            </div>
+          </>
+        ) : currentView === "dashboard" ? (
+          <DataDashboard data={rows} />
+        ) : currentView === "charts" ? (
+          <ChartPage data={rows} />
+        ) : currentView === "raw-data" ? (
+          <RawDataDashboard data={rows} />
         ) : null}
-
-        <MapView
-          selected={selected}
-          setSelected={setSelected}
-          active={active}
-          setActive={setActive}
-          statusFilter={statusFilter}
-          metric={activeMetric}
-          metricIndex={displayIndex}
-          rows={rows}
-          provinceAvgRatio={analytics.avgRatio}
-          onSelect={(key) => setActive(key)}
-        />
-
-        <div className="map-footer-glass">
-          <div>
-            <strong>Insight cepat</strong>
-            <span>
-              {analytics.best
-                ? `${analytics.best.kabupaten} tertinggi pada indeks pemerataan.`
-                : "Data belum cukup untuk insight."}
-            </span>
-          </div>
-          <div>
-            <strong>Filter aktif</strong>
-            <span>
-              {statusFilter === "all"
-                ? "Semua status"
-                : getStatusLabel(statusFilter)}
-            </span>
-          </div>
-        </div>
       </main>
     </div>
   );

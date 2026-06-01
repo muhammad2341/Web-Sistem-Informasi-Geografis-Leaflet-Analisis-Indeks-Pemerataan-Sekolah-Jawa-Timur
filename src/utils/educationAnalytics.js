@@ -50,6 +50,35 @@ function safeDivide(num, den, scale = 1) {
   return (dividend / divisor) * scale;
 }
 
+function normalizeStatus(status) {
+  if (typeof status !== "string") return "";
+  const clean = status.trim().toLowerCase();
+  if (clean === "aman" || clean === "waspada" || clean === "krisis") {
+    return clean;
+  }
+  return "";
+}
+
+function extractSourceStatus(row) {
+  if (!row || typeof row !== "object") return "";
+
+  const candidates = [
+    row.status,
+    row.equity_status,
+    row.status_wilayah,
+    row.status_pemerataan,
+    row.status_ekuitas,
+    row.equityStatus,
+  ];
+
+  for (const candidate of candidates) {
+    const normalized = normalizeStatus(candidate);
+    if (normalized) return normalized;
+  }
+
+  return "";
+}
+
 export function normalizeName(value) {
   if (typeof value !== "string") return value;
   const clean = value.trim().toLowerCase().replace(/\s+/g, " ");
@@ -219,6 +248,8 @@ export function getMetricValue(row, metricKey) {
     case "kepadatan":
     case "growth_rate":
       return toNumber(row?.[metricKey]);
+    case "aps_average":
+      return metrics.apsAverage;
     case "equity_index":
       return toNumber(row?.equity_index ?? metrics.equityRaw);
     default:
@@ -250,10 +281,12 @@ export function buildAnalytics(rows) {
       0,
       Math.min(100, ((row.equity_index - min) / range) * 100),
     );
-    const status = classifyStatus(normalizedIndex);
+    const sourceStatus = extractSourceStatus(row);
+    const status = sourceStatus || classifyStatus(normalizedIndex);
     const rank = 0;
     return {
       ...row,
+      source_status: sourceStatus,
       equity_index_raw: row.equity_index,
       equity_index: normalizedIndex,
       status,

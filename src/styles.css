@@ -53,18 +53,86 @@ input {
   overflow: hidden;
 }
 
-.leaflet-container,
-.leaflet-container * {
-  cursor: default !important;
+.insight-page {
+  height: 100%;
+  overflow: auto;
+  background:
+    radial-gradient(
+      1200px 520px at 8% -8%,
+      rgba(20, 184, 166, 0.16),
+      transparent 60%
+    ),
+    radial-gradient(
+      900px 460px at 95% -12%,
+      rgba(37, 99, 235, 0.16),
+      transparent 58%
+    ),
+    linear-gradient(180deg, #eef4fb 0%, #f8fbff 100%);
 }
 
-.leaflet-grab,
-.leaflet-grabbing,
-.leaflet-interactive {
-  cursor: default !important;
+.insight-page-inner {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 24px;
+  display: grid;
+  gap: 16px;
+}
+
+.insight-hero,
+.insight-surface,
+.insight-stat-card {
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--card);
+  backdrop-filter: blur(16px);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.08);
+}
+
+.insight-hero {
+  padding: 20px;
+}
+
+.insight-surface {
+  padding: 20px;
+}
+
+.insight-stat-card {
+  padding: 16px;
+}
+
+.insight-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 960px) {
+  .insight-grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .insight-page-inner {
+    padding: 16px;
+  }
+}
+
+@media (max-width: 640px) {
+  .insight-grid-4 {
+    grid-template-columns: 1fr;
+  }
+}
+
+.leaflet-container {
+  cursor: grab !important;
+}
+
+.leaflet-container:active,
+.leaflet-grabbing {
+  cursor: grabbing !important;
 }
 
 .leaflet-interactive {
+  cursor: pointer !important;
   pointer-events: auto !important;
 }
 
@@ -81,7 +149,9 @@ input {
   box-shadow: var(--shadow);
   backdrop-filter: blur(18px);
   border-right: 1px solid rgba(255, 255, 255, 0.08);
-  transition: width 0.3s ease, padding 0.3s ease;
+  transition:
+    width 0.3s ease,
+    padding 0.3s ease;
 }
 
 .sidebar-resizer {
@@ -426,18 +496,18 @@ input {
 }
 
 .status-aman {
-  color: #166534;
-  background: rgba(34, 197, 94, 0.16);
+  color: #ffffff;
+  background: #22c55e;
 }
 
 .status-waspada {
-  color: #92400e;
-  background: rgba(245, 158, 11, 0.16);
+  color: #ffffff;
+  background: #eab308;
 }
 
 .status-krisis {
-  color: #991b1b;
-  background: rgba(239, 68, 68, 0.16);
+  color: #ffffff;
+  background: #ef4444;
 }
 
 .status-unknown {
