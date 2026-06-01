@@ -257,8 +257,82 @@ export function getMetricValue(row, metricKey) {
   }
 }
 
+/* ──────────────────────────────────────────────────────────
+ * Merge rows: Kota X + Kabupaten X → satu baris gabungan
+ * sehingga tidak ada ambiguitas di tampilan & peta
+ * ────────────────────────────────────────────────────────── */
+const SUM_FIELDS = [
+  "sekolah_tk", "sekolah_sd", "sekolah_smp", "sekolah_sma_smk",
+  "total_sekolah", "penduduk_tk", "penduduk_sd", "penduduk_smp",
+  "penduduk_sma", "jumlah_penduduk",
+];
+const AVG_FIELDS = ["aps_sd", "aps_smp", "aps_sma_smk", "kepadatan", "growth_rate"];
+
+function capitalize(str) {
+  return String(str)
+    .split(" ")
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(" ");
+}
+
+function mergeKotaKabupaten(rows) {
+  const groups = {};
+
+  for (const row of rows) {
+    const name = String(row.kabupaten || "").trim().toLowerCase().replace(/\s+/g, " ");
+    const kotaMatch = name.match(/^kota\s+(.+)$/);
+    const kabMatch = name.match(/^kab(?:upaten)?\s+(.+)$/);
+    const bare = (kotaMatch?.[1] || kabMatch?.[1] || name).trim();
+
+    if (!groups[bare]) groups[bare] = { kota: null, kab: null };
+    if (kotaMatch) groups[bare].kota = row;
+    else groups[bare].kab = row;
+  }
+
+  const result = [];
+  for (const [bare, group] of Object.entries(groups)) {
+    if (group.kota && group.kab) {
+      // Merge: buat baris gabungan berdasarkan kab sebagai base
+      const merged = { ...group.kab };
+
+      // Nama tampilan: nama tanpa prefix kab/kota
+      merged.kabupaten = capitalize(bare);
+
+      // Jumlahkan kolom yang bisa dijumlah
+      for (const f of SUM_FIELDS) {
+        merged[f] = toNumber(group.kota[f]) + toNumber(group.kab[f]);
+      }
+
+      // Rata-rata kolom yang harus dirata-rata
+      for (const f of AVG_FIELDS) {
+        const vals = [toNumber(group.kota[f]), toNumber(group.kab[f])].filter(
+          (v) => Number.isFinite(v) && v > 0,
+        );
+        merged[f] = vals.length
+          ? vals.reduce((s, v) => s + v, 0) / vals.length
+          : 0;
+      }
+
+      // Tandai sebagai merged
+      merged._merged = true;
+      merged._bare = bare;
+      merged._mergedFrom = [group.kota.kabupaten, group.kab.kabupaten];
+
+      result.push(merged);
+    } else {
+      // Tidak ada pasangan – masukkan apa adanya
+      result.push(group.kota || group.kab);
+    }
+  }
+
+  return result;
+}
+
 export function buildAnalytics(rows) {
-  const enriched = rows.map((row) => {
+  // Gabungkan pasangan kota+kabupaten menjadi satu baris wilayah
+  const mergedInput = mergeKotaKabupaten(rows);
+
+  const enriched = mergedInput.map((row) => {
     const base = computeRowMetrics(row);
     return {
       ...row,

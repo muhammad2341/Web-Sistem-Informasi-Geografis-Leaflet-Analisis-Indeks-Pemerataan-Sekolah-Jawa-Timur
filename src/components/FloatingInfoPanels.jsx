@@ -1,13 +1,14 @@
 import React from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  Activity,
   Building2,
   Lightbulb,
   MapPinned,
   Sparkles,
   Users,
   X,
+  Calculator,
+  Scale,
 } from "lucide-react";
 import {
   getInsight,
@@ -66,7 +67,7 @@ export function StatusBadge({ status }) {
   );
 }
 
-/* ─── Analytics Card (each of the 4) ─────────────────── */
+/* ─── Analytics Card ─────────────────────────────────── */
 function AnalyticsCard({
   label,
   value,
@@ -134,6 +135,9 @@ function AnalyticsCard({
   );
 }
 
+/* ─── Formula Mini Section ─────────────────────────── */
+// (Dihapus karena permintaan pengguna agar tidak menampilkan rumus kompleks)
+
 /* ─── Floating Static Panel (left side, on click) ─────── */
 export function FloatingStaticsPanel({ row, provinceAvgRatio, onClose }) {
   if (!row) return null;
@@ -157,7 +161,7 @@ export function FloatingStaticsPanel({ row, provinceAvgRatio, onClose }) {
       animate={{ opacity: 1, scale: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.96, y: 10 }}
       transition={{ duration: 0.3, ease: "easeOut" }}
-      style={{ width: 400, pointerEvents: "auto" }}
+      style={{ width: 420, pointerEvents: "auto" }}
     >
       <div
         style={{
@@ -254,21 +258,12 @@ export function FloatingStaticsPanel({ row, provinceAvgRatio, onClose }) {
 
         {/* ── BODY ── */}
         <div style={{ padding: "16px 16px 0", backgroundColor: "#ffffff" }}>
-          {/* 3×2 Grid */}
+          {/* Stats Grid - tanpa Indeks Pemerataan */}
           <div
             style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}
           >
             <AnalyticsCard
-              label="Indeks Pemerataan"
-              value={fmt(indeks, 1)}
-              unit="/100"
-              subtext={`Skor pemerataan ${fmt(indeks, 0)}%`}
-              iconBg="#dbeafe"
-              iconColor="#2563eb"
-              icon={Activity}
-            />
-            <AnalyticsCard
-              label="Rasio Sekolah"
+              label="Rasio Ketersediaan Sekolah per Penduduk Usia Sekolah"
               value={fmt(rasio, 2)}
               unit="/1K"
               subtext="Sekolah per 1.000 anak"
@@ -303,32 +298,13 @@ export function FloatingStaticsPanel({ row, provinceAvgRatio, onClose }) {
             />
           </div>
 
-          {/* Progress bar */}
-          <div style={{ marginTop: 14 }}>
-            <div
-              style={{
-                height: 6,
-                borderRadius: 999,
-                backgroundColor: "#e2e8f0",
-                overflow: "hidden",
-              }}
-            >
-              <div
-                style={{
-                  height: "100%",
-                  borderRadius: 999,
-                  background: "linear-gradient(to right, #3B82F6, #2DD4BF)",
-                  width: `${Math.min(100, Math.max(0, indeks))}%`,
-                  transition: "width 0.5s ease",
-                }}
-              />
-            </div>
-          </div>
+          {/* Progress bar indeks dihapus sesuai instruksi */}
+          {/* Rumus Perhitungan dihapus sesuai instruksi */}
 
           {/* Insight */}
           <div
             style={{
-              margin: "12px 0 16px",
+              margin: "10px 0 16px",
               borderRadius: 14,
               backgroundColor: "#eff6ff",
               padding: "12px 14px",
@@ -476,9 +452,6 @@ export function DynamicHoverPopup({ open, row, position, metric, isFixed }) {
               </span>
             </div>
             <div style={{ marginTop: 10 }}>
-              <p style={{ margin: "0 0 5px", fontSize: 10, color: "#94a3b8" }}>
-                Skor pemerataan: {fmt(dynamicValue, 0)}%
-              </p>
               <div
                 style={{
                   height: 5,

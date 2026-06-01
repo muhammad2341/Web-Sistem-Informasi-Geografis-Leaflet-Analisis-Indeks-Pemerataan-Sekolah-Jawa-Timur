@@ -1,12 +1,13 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import {
-  ArrowRight,
   BarChart3,
+  BookOpen,
+  Calculator,
   ChevronDown,
   ChevronUp,
   GraduationCap,
-  Layers3,
+  LayoutDashboard,
   MapPinned,
   PanelLeftClose,
   PanelLeftOpen,
@@ -18,20 +19,15 @@ import {
   Target,
   TrendingUp,
   Users,
-  Gauge,
-  BarChart,
-  Table2,
+  Calendar,
 } from "lucide-react";
 import MapView from "./components/MapView";
 import DataDashboard from "./components/DataDashboard";
-import RawDataDashboard from "./components/RawDataDashboard";
-import ChartPage from "./components/ChartPage";
+import FormulaPage from "./components/FormulaPage";
 import { FloatingStaticsPanel } from "./components/FloatingInfoPanels";
 import {
   HeaderBadge,
   InfoCard,
-  ProgressIndicator,
-  RankingList,
   SidebarSection,
   StatCard,
   StatusBadge,
@@ -59,7 +55,7 @@ const FIELD_OPTIONS = {
     unit: "unit",
   },
   school_ratio: {
-    label: "Rasio Sekolah",
+    label: "Rasio Ketersediaan Sekolah per Penduduk Usia Sekolah",
     metricKey: "sekolah_per_1000_total",
     unit: "/1000 anak",
   },
@@ -129,6 +125,15 @@ function buildDisplayMetricIndex(rows, metricKey) {
     if (!byBare[bare]) byBare[bare] = {};
     if (String(id).startsWith("kota ")) byBare[bare].kota = item;
     if (String(id).startsWith("kabupaten ")) byBare[bare].kabupaten = item;
+
+    // Untuk merged rows: daftarkan juga alias kota & kabupaten
+    // sehingga kedua polygon di peta akan menunjuk ke data yang sama
+    if (row._merged && row._bare) {
+      byId[`kota ${row._bare}`] = item;
+      byId[`kabupaten ${row._bare}`] = item;
+      byId[row._bare] = item;
+      byBare[row._bare] = { kota: item, kabupaten: item };
+    }
   });
 
   return { byId, byBare };
@@ -169,8 +174,7 @@ export default function App() {
   const [visualMode, setVisualMode] = useState("school_count");
   const [metricKey, setMetricKey] = useState("total_sekolah");
   const [searchTerm, setSearchTerm] = useState("");
-  const [rankingTab, setRankingTab] = useState("best");
-  const [sortBy, setSortBy] = useState("rank");
+  const [sortBy, setSortBy] = useState("value");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState(360);
   const [loading, setLoading] = useState(true);
@@ -263,20 +267,17 @@ export default function App() {
     next.sort((a, b) => {
       const aMetric = getMetricValue(a, metricKey);
       const bMetric = getMetricValue(b, metricKey);
-      if (sortBy === "value") return bMetric - aMetric;
       if (sortBy === "alphabet")
         return String(a.kabupaten || "").localeCompare(
           String(b.kabupaten || ""),
         );
-      return a.rank - b.rank;
+      // Default to sorting by the active metric value (highest first)
+      return bMetric - aMetric;
     });
     return next;
   }, [filteredRows, metricKey, sortBy]);
 
-  const rankingItems = useMemo(() => {
-    if (rankingTab === "best") return [...displayRows].slice(0, 8);
-    return [...displayRows].slice(-8).reverse();
-  }, [rankingTab, displayRows]);
+  // Bagian ranking dihapus sesuai permintaan
 
   const summaryCards = [
     {
@@ -294,36 +295,11 @@ export default function App() {
       tone: "success",
     },
     {
-      label: "Wilayah krisis",
-      value: analytics.crisisCount.toLocaleString("id-ID"),
-      note: "Berdasar indeks pemerataan",
-      icon: WidgetIcons.AlertTriangle,
-      tone: "danger",
-    },
-    {
       label: "Rasio rata-rata sekolah",
       value: formatCompact(analytics.avgRatio, 2),
       note: "/1000 anak usia sekolah",
       icon: WidgetIcons.BarChart3,
       tone: "warning",
-    },
-    {
-      label: "Wilayah terbaik",
-      value: analytics.best?.kabupaten || "-",
-      note: analytics.best
-        ? `Index ${formatCompact(analytics.best.equity_index, 1)}`
-        : "Belum ada data",
-      icon: WidgetIcons.Sparkles,
-      tone: "success",
-    },
-    {
-      label: "Wilayah terendah",
-      value: analytics.worst?.kabupaten || "-",
-      note: analytics.worst
-        ? `Index ${formatCompact(analytics.worst.equity_index, 1)}`
-        : "Belum ada data",
-      icon: WidgetIcons.ShieldAlert,
-      tone: "danger",
     },
   ];
 
@@ -459,46 +435,6 @@ export default function App() {
                   </div>
                 ))}
               </div>
-              <ProgressIndicator
-                value={analytics.provinceAvgIndex || 0}
-                label="Indeks rata-rata provinsi"
-              />
-            </SidebarSection>
-
-            <div className="ranking-tabs">
-              <button
-                type="button"
-                className={rankingTab === "best" ? "active" : ""}
-                onClick={() => setRankingTab("best")}
-              >
-                Terbaik
-              </button>
-              <button
-                type="button"
-                className={rankingTab === "worst" ? "active" : ""}
-                onClick={() => setRankingTab("worst")}
-              >
-                Terburuk
-              </button>
-            </div>
-
-            <SidebarSection
-              title={
-                rankingTab === "best" ? "Ranking Terbaik" : "Ranking Terburuk"
-              }
-              subtitle="Berdasarkan indeks pemerataan"
-            >
-              <RankingList
-                title={
-                  rankingTab === "best"
-                    ? "5 wilayah terbaik"
-                    : "5 wilayah terburuk"
-                }
-                items={rankingItems}
-                variant={rankingTab}
-                activeKey={activeRow?.kabupaten_key}
-                onSelect={(item) => setActive(item.kabupaten_key)}
-              />
             </SidebarSection>
 
             <SidebarSection
@@ -510,9 +446,8 @@ export default function App() {
                   value={sortBy}
                   onChange={(event) => setSortBy(event.target.value)}
                 >
-                  <option value="rank">Urut ranking</option>
-                  <option value="value">Urut nilai indikator</option>
-                  <option value="alphabet">Urut alfabet</option>
+                  <option value="value">Urut dari yang Tertinggi</option>
+                  <option value="alphabet">Urut Alfabet</option>
                 </select>
                 <div className="helper-text">
                   Menampilkan wilayah yang lolos filter saat ini.
@@ -524,9 +459,7 @@ export default function App() {
                     <tr>
                       <th>Wilayah</th>
                       <th>Status</th>
-                      <th>Indeks</th>
                       <th>{activeMetric.label}</th>
-                      <th>Gap</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -545,11 +478,9 @@ export default function App() {
                           <td>
                             <StatusBadge status={row.status} />
                           </td>
-                          <td>{formatCompact(row.equity_index, 1)}</td>
                           <td>
                             {formatCompact(metricValue, 2)} {activeMetric.unit}
                           </td>
-                          <td>{formatCompact(gap, 2)}</td>
                         </tr>
                       );
                     })}
@@ -638,52 +569,72 @@ export default function App() {
               {activeField.label} • {activeMetric.label}
             </div>
           </div>
-          <div className="flex items-center gap-4">
-            <div className="flex items-center gap-2 bg-white/50 rounded-lg p-1">
-              <button
-                onClick={() => setCurrentView("map")}
-                className={`px-4 py-2 rounded-md transition-all font-medium ${
-                  currentView === "map"
-                    ? "bg-blue-600 text-white shadow-md"
-                    : "text-gray-700 hover:bg-white/50"
-                }`}
-              >
-                Peta
-              </button>
-              <button
-                onClick={() => setCurrentView("dashboard")}
-                className={`px-4 py-2 rounded-md transition-all font-medium ${
-                  currentView === "dashboard"
-                    ? "bg-blue-600 text-white shadow-md"
-                    : "text-gray-700 hover:bg-white/50"
-                }`}
-              >
-                Dashboard
-              </button>
-              <button
-                onClick={() => setCurrentView("charts")}
-                className={`px-4 py-2 rounded-md transition-all font-medium ${
-                  currentView === "charts"
-                    ? "bg-blue-600 text-white shadow-md"
-                    : "text-gray-700 hover:bg-white/50"
-                }`}
-              >
-                Chart
-              </button>
-              <button
-                onClick={() => setCurrentView("raw-data")}
-                className={`px-4 py-2 rounded-md transition-all font-medium ${
-                  currentView === "raw-data"
-                    ? "bg-blue-600 text-white shadow-md"
-                    : "text-gray-700 hover:bg-white/50"
-                }`}
-              >
-                Data Mentah
-              </button>
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            {/* Segmented Tab Control */}
+            <div style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 4,
+              background: "#f1f5f9",
+              borderRadius: 14,
+              padding: 4,
+              border: "1px solid #e2e8f0",
+            }}>
+              {[
+                { view: "map", label: "Peta", icon: MapPinned, activeColor: "linear-gradient(135deg,#2563eb,#3b82f6)" },
+                { view: "dashboard", label: "Dashboard", icon: LayoutDashboard, activeColor: "linear-gradient(135deg,#7c3aed,#8b5cf6)" },
+                { view: "formulas", label: "Rumus", icon: Calculator, activeColor: "linear-gradient(135deg,#0891b2,#06b6d4)" },
+              ].map(({ view, label, icon: Icon, activeColor }) => (
+                <button
+                  key={view}
+                  onClick={() => setCurrentView(view)}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 6,
+                    padding: "8px 14px",
+                    borderRadius: 10,
+                    border: "none",
+                    cursor: "pointer",
+                    fontWeight: 700,
+                    fontSize: 13,
+                    fontFamily: "inherit",
+                    transition: "all 0.25s ease",
+                    background: currentView === view ? activeColor : "transparent",
+                    color: currentView === view ? "#ffffff" : "#475569",
+                    boxShadow: currentView === view ? "0 4px 12px rgba(0,0,0,0.15)" : "none",
+                  }}
+                >
+                  <Icon size={14} strokeWidth={2.5} />
+                  {label}
+                </button>
+              ))}
             </div>
-            <div className="map-topbar-chip">
-              <Target size={14} />
-              <span>{activeField.label} • semua jenjang</span>
+
+            {/* Dropdown Tahun Data */}
+            <div style={{ position: "relative" }}>
+              <Calendar size={15} strokeWidth={2.5} style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", color: "#16a34a", pointerEvents: "none" }} />
+              <select
+                style={{
+                  appearance: "none",
+                  display: "flex",
+                  alignItems: "center",
+                  padding: "8px 32px 8px 34px",
+                  borderRadius: 999,
+                  background: "linear-gradient(135deg,#f0fdf4,#dcfce7)",
+                  border: "1px solid #86efac",
+                  fontSize: 13,
+                  fontWeight: 800,
+                  color: "#16a34a",
+                  cursor: "pointer",
+                  outline: "none",
+                  fontFamily: "inherit",
+                  boxShadow: "0 2px 4px rgba(22, 163, 74, 0.1)"
+                }}
+              >
+                <option value="2024">Data 2024</option>
+              </select>
+              <ChevronDown size={15} strokeWidth={2.5} style={{ position: "absolute", right: 12, top: "50%", transform: "translateY(-50%)", color: "#16a34a", pointerEvents: "none" }} />
             </div>
           </div>
         </div>
@@ -743,10 +694,8 @@ export default function App() {
           </>
         ) : currentView === "dashboard" ? (
           <DataDashboard data={rows} />
-        ) : currentView === "charts" ? (
-          <ChartPage data={rows} />
-        ) : currentView === "raw-data" ? (
-          <RawDataDashboard data={rows} />
+        ) : currentView === "formulas" ? (
+          <FormulaPage />
         ) : null}
       </main>
     </div>
