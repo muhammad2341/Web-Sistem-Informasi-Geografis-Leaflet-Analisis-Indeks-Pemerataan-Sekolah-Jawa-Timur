@@ -259,7 +259,7 @@ export default function MapView({
   const [activeCenter, setActiveCenter] = useState(null);
 
   useEffect(() => {
-    fetch("/geojson/IDN_adm_2_kabkota.json")
+    fetch(`${import.meta.env.BASE_URL}geojson/IDN_adm_2_kabkota.json`)
       .then((response) => response.json())
       .then((geojson) => {
         const featuresJatim = geojson.features.filter(
